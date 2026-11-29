@@ -1070,7 +1070,8 @@ export default function StudioPage() {
                     ))}
                   </select>
                   <span className="text-[11px] text-white/45">
-                    ไฟล์ที่ได้จะยาว = {clock(total)} ÷ {speed} ≈ {clock(total / speed)} นาที
+                    ไฟล์ที่ได้จะยาว = {clock(total)} ÷ {speed} ≈ {clock(total / speed)} นาที •{" "}
+                    {rendering ? "กำลังเรนเดอร์…" : `ใช้เวลาราว ${clock((total / speed) * 1.1)}`}
                   </span>
                 </div>
 
