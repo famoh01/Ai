@@ -125,28 +125,37 @@ export default function StudioPage() {
     };
   }, []);
 
-  /* playback clock — uses real elapsed time so tab throttling can't desync it */
+  /* playback clock — real elapsed time, so a throttled tab can't desync it */
+  const elapsedRef = useRef(0);
   useEffect(() => {
     if (!playing || !current) return;
     let raf = 0;
     let last = performance.now();
+    if (elapsedRef.current > current.duration) elapsedRef.current = 0;
+
     const tick = (now: number) => {
       const delta = ((now - last) / 1000) * rate;
       last = now;
-      setElapsed((prev) => {
-        const next = prev + delta;
-        if (next >= current.duration) {
-          if (index < scenes.length - 1) {
-            setIndex(index + 1);
-            return 0;
-          }
+      const next = elapsedRef.current + delta;
+
+      if (next >= current.duration) {
+        if (index < scenes.length - 1) {
+          elapsedRef.current = 0;
+          setElapsed(0);
+          setIndex(index + 1);
+        } else {
+          elapsedRef.current = current.duration;
+          setElapsed(current.duration);
           setPlaying(false);
-          return current.duration;
         }
-        return next;
-      });
+        return;
+      }
+
+      elapsedRef.current = next;
+      setElapsed(next);
       raf = requestAnimationFrame(tick);
     };
+
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing, index, rate, current, scenes.length]);
@@ -196,6 +205,7 @@ export default function StudioPage() {
   const jumpTo = useCallback(
     (nextIndex: number) => {
       setIndex(Math.max(0, Math.min(scenes.length - 1, nextIndex)));
+      elapsedRef.current = 0;
       setElapsed(0);
       spokenFor.current = "";
       if (typeof window !== "undefined") window.speechSynthesis?.cancel();
