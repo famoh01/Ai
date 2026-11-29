@@ -103,6 +103,7 @@ export default function StudioPage() {
   );
   const completion = Math.min(100, Math.round((total / Math.max(1, targetSeconds)) * 100));
   const shortfall = Math.max(0, targetSeconds - total);
+  const isComplete = shortfall <= 2;
   const current = scenes[Math.min(index, scenes.length - 1)] ?? scenes[0];
 
   /* keep the selected scene valid */
@@ -424,11 +425,11 @@ export default function StudioPage() {
       {
         label: "ถึงเป้าหมายหรือยัง",
         value: `${completion}%`,
-        sub: total >= targetSeconds ? "ครบเป้าหมายแล้ว ✓" : `ยังขาด ${clock(shortfall)}`,
+        sub: isComplete ? "ครบเป้าหมายแล้ว ✓" : `ยังขาด ${clock(shortfall)}`,
         icon: Gauge,
       },
     ],
-    [total, project.target, project.script, scriptChars, sceneChars, scenes, completion, targetSeconds, shortfall],
+    [total, project.target, project.script, scriptChars, sceneChars, scenes, completion, targetSeconds, shortfall, isComplete],
   );
 
   if (loading) {
@@ -652,7 +653,7 @@ export default function StudioPage() {
               <div className="rainbow-bar h-full transition-[width] duration-300" style={{ width: `${completion}%` }} />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              {total >= targetSeconds ? (
+              {isComplete ? (
                 <span className="chip !border-emerald-300/40 !text-emerald-200">
                   <BookmarkCheck className="h-3.5 w-3.5" />
                   ครบเป้าหมายแล้ว — {clockLong(total)}
@@ -1182,7 +1183,7 @@ export default function StudioPage() {
                 <h3 className="font-bold">เช็กลิสต์ก่อนส่งออก</h3>
                 <ul className="mt-2 space-y-2 text-sm text-white/65">
                   <li>
-                    {total >= targetSeconds ? "✓" : "○"} ความยาว {clockLong(total)} / {clockLong(targetSeconds)}
+                    {isComplete ? "✓" : "○"} ความยาว {clockLong(total)} / {clockLong(targetSeconds)}
                   </li>
                   <li>{total >= 3600 ? "✓" : "○"} ถึง 1 ชม. (3600 วินาที)</li>
                   <li>{scenes.every((s) => s.narration.trim()) ? "✓" : "○"} ทุกซีนมีบทบรรยาย</li>

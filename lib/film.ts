@@ -179,13 +179,18 @@ export function createDemoProject(): Project {
     };
   });
 
-  // scale the scene timings so the demo really is 60:00 long
+  // scale + round the scene timings so the demo really lasts 60:00
   const raw = drafts.reduce((sum, s) => sum + s.duration, 0) || 1;
   const factor = (60 * 60) / raw;
   const scenes: Scene[] = drafts.map((scene) => ({
     ...scene,
     duration: Math.max(20, Math.round(scene.duration * factor)),
   }));
+  const drift = 3600 - scenes.reduce((sum, s) => sum + s.duration, 0);
+  if (scenes.length) {
+    const last = scenes[scenes.length - 1];
+    last.duration = Math.max(20, last.duration + drift);
+  }
 
   const script = scenes
     .map(
