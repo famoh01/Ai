@@ -43,8 +43,10 @@ import { useStudio } from "@/lib/use-studio";
 import {
   GENRES,
   GRADIENTS,
-  TARGET_WORDS,
-  WORDS_PER_MINUTE,
+  CHARS_PER_MINUTE,
+  TARGET_CHARS,
+  estimateMinutes,
+  spokenChars,
   actOf,
   clock,
   clockLong,
@@ -59,7 +61,7 @@ import {
 type Tab = "script" | "scenes" | "export";
 type ExportMode = "full" | "acts";
 
-const wordCount = (text: string) => (text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0);
+const charCount = (text: string) => spokenChars(text);
 
 export default function StudioPage() {
   const { toast } = useToast();
@@ -94,9 +96,9 @@ export default function StudioPage() {
   const scenes = project.scenes;
   const total = totalDuration(scenes);
   const targetSeconds = project.target * 60;
-  const scriptWords = wordCount(project.script);
-  const sceneWords = useMemo(
-    () => scenes.reduce((sum, s) => sum + wordCount(s.narration), 0),
+  const scriptChars = charCount(project.script);
+  const sceneChars = useMemo(
+    () => scenes.reduce((sum, s) => sum + charCount(s.narration), 0),
     [scenes],
   );
   const completion = Math.min(100, Math.round((total / Math.max(1, targetSeconds)) * 100));
@@ -256,7 +258,7 @@ export default function StudioPage() {
     }
     patch({ scenes: parsed });
     jumpTo(0);
-    toast(`แยกบทเป็น ${parsed.length} ซีนแล้ว (150 คำ = 1 นาที)`);
+    toast(`แยกบทเป็น ${parsed.length} ซีนแล้ว (750 ตัวอักษร ≈ 1 นาที)`);
     setTab("scenes");
   }, [project.script, patch, toast, jumpTo]);
 
@@ -408,15 +410,15 @@ export default function StudioPage() {
         icon: Hourglass,
       },
       {
-        label: "คำในบทหลัก",
-        value: `${scriptWords.toLocaleString()} คำ`,
-        sub: `พากย์ ≈ ${(scriptWords / WORDS_PER_MINUTE).toFixed(1)} นาที`,
+        label: "ตัวอักษรในบทหลัก",
+        value: `${scriptChars.toLocaleString()} ตัว`,
+        sub: `พากย์ ≈ ${estimateMinutes(project.script).toFixed(1)} นาที`,
         icon: Type,
       },
       {
-        label: "คำในซีนทั้งหมด",
-        value: `${sceneWords.toLocaleString()} คำ`,
-        sub: `พากย์ ≈ ${(sceneWords / WORDS_PER_MINUTE).toFixed(1)} นาที • ${scenes.length} ซีน`,
+        label: "ตัวอักษรในซีนทั้งหมด",
+        value: `${sceneChars.toLocaleString()} ตัว`,
+        sub: `พากย์ ≈ ${estimateMinutes(scenes.map((s) => s.narration).join("")).toFixed(1)} นาที • ${scenes.length} ซีน`,
         icon: Layers,
       },
       {
@@ -426,7 +428,7 @@ export default function StudioPage() {
         icon: Gauge,
       },
     ],
-    [total, project.target, scriptWords, sceneWords, scenes.length, completion, targetSeconds, shortfall],
+    [total, project.target, project.script, scriptChars, sceneChars, scenes, completion, targetSeconds, shortfall],
   );
 
   if (loading) {
@@ -661,8 +663,8 @@ export default function StudioPage() {
                   ยังขาดอีก {clock(shortfall)} ถึง {project.target} นาที
                 </span>
               )}
-              <span className="chip">บทต้องการ ~{TARGET_WORDS.toLocaleString()} คำสำหรับ 60 นาที</span>
-              <span className="chip">~150 คำ = 1 นาทีพากย์</span>
+              <span className="chip">บทต้องการ ~{TARGET_CHARS.toLocaleString()} ตัวอักษรสำหรับ 60 นาที</span>
+              <span className="chip">~{CHARS_PER_MINUTE} ตัวอักษร = 1 นาทีพากย์</span>
             </div>
           </div>
         </section>
@@ -686,7 +688,7 @@ export default function StudioPage() {
                 </div>
               </div>
               <p className="mt-1 text-sm text-white/55">
-                บทตัวอย่างมี 27 ซีน / 3 องก์ (องก์ละ ~20 นาที) รวมประมาณ 9,000 คำ — บทที่แก้จะบันทึกอัตโนมัติทุกครั้งที่หยุดพิมพ์
+                บทตัวอย่างมี 27 ซีน / 3 องก์ (องก์ละ ~20 นาที) ยาว 60 นาทีพอดี — บทที่แก้จะบันทึกอัตโนมัติทุกครั้งที่หยุดพิมพ์
               </p>
               <textarea
                 value={project.script}
@@ -696,7 +698,9 @@ export default function StudioPage() {
                 className="field mt-3 min-h-[420px] resize-y text-[15px] leading-8"
               />
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                <span className="chip">{scriptWords.toLocaleString()} คำ • พากย์ ≈ {(scriptWords / WORDS_PER_MINUTE).toFixed(1)} นาที</span>
+                <span className="chip">
+                  {scriptChars.toLocaleString()} ตัวอักษร • พากย์ ≈ {estimateMinutes(project.script).toFixed(1)} นาที
+                </span>
                 <span className="chip">ซีนตั้งไว้รวม {clock(total)} นาที</span>
                 <span className="chip">{project.script.length.toLocaleString()} ตัวอักษร</span>
                 <button type="button" className="btn btn-ghost !py-1.5" onClick={exportTxt}>
@@ -718,7 +722,7 @@ export default function StudioPage() {
                   <li>
                     <b className="text-[#ffd479]">องก์ 3 — 40:00–60:00</b> ไคลแมกซ์ + บทสรุป (ซีน 19–27)
                   </li>
-                  <li>องก์ละ ~3,000 คำ = ~20 นาที ที่ 150 คำ/นาที</li>
+                  <li>องก์ละ ~15,000 ตัวอักษร = ~20 นาที ที่ 750 ตัวอักษร/นาที</li>
                 </ul>
               </div>
               <div className="glass rounded-3xl p-4">
@@ -727,7 +731,7 @@ export default function StudioPage() {
                 </h3>
                 <ol className="mt-2 list-decimal space-y-2 pl-4 text-sm text-white/65">
                   <li>วางโครง 27 ซีน องก์ละ 9 ซีน ซีนละ 2–3 นาที</li>
-                  <li>เขียนองก์ละประมาณ 3,000 คำ</li>
+                  <li>เขียนองก์ละประมาณ 15,000 ตัวอักษร</li>
                   <li>กด “แยกบทเป็นซีนอัตโนมัติ” แล้วปรับเวลาในแท็บซีน</li>
                   <li>พรีวิวด้วยเสียงพากย์ไทยก่อนส่งออก</li>
                 </ol>
@@ -813,7 +817,7 @@ export default function StudioPage() {
                 const start = scenes
                   .slice(0, i)
                   .reduce((sum, s) => sum + Number(s.duration || 0), 0);
-                const words = wordCount(scene.narration);
+                const chars = charCount(scene.narration);
                 return (
                   <article key={scene.id} className="glass overflow-hidden rounded-3xl">
                     <div
@@ -907,7 +911,8 @@ export default function StudioPage() {
                     <div className="grid gap-3 p-4 md:grid-cols-[1fr_220px]">
                       <div>
                         <label className="text-[11px] text-white/55">
-                          บทบรรยาย / บทพากย์ ({words} คำ • พากย์ ≈ {clock((words / WORDS_PER_MINUTE) * 60)})
+                          บทบรรยาย / บทพากย์ ({chars.toLocaleString()} ตัวอักษร • พากย์ ≈{" "}
+                          {clock((chars / CHARS_PER_MINUTE) * 60)})
                         </label>
                         <textarea
                           className="field mt-1"
@@ -1182,7 +1187,8 @@ export default function StudioPage() {
                   <li>{total >= 3600 ? "✓" : "○"} ถึง 1 ชม. (3600 วินาที)</li>
                   <li>{scenes.every((s) => s.narration.trim()) ? "✓" : "○"} ทุกซีนมีบทบรรยาย</li>
                   <li>
-                    {scriptWords >= 9000 ? "✓" : "○"} บทครบ ~9,000 คำ ({scriptWords.toLocaleString()} คำ)
+                    {scriptChars >= TARGET_CHARS ? "✓" : "○"} บทครบ ~{TARGET_CHARS.toLocaleString()} ตัวอักษร (
+                    {scriptChars.toLocaleString()} ตัว)
                   </li>
                   <li>{project.title.trim() ? "✓" : "○"} มีชื่อเรื่อง</li>
                   <li>{scenes.length} ซีน • {scenesOfAct(scenes, 1).length}/{scenesOfAct(scenes, 2).length}/{scenesOfAct(scenes, 3).length} ซีนต่อองก์</li>

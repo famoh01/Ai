@@ -25,8 +25,24 @@ export const GRADIENTS: Gradient[] = [
   { name: "ขาวดำคลาสสิก", c: ["#020202", "#3a3a3a", "#a8a8a8"] },
 ];
 
-export const WORDS_PER_MINUTE = 150;
-export const TARGET_WORDS = 9000;
+/**
+ * Thai has no spaces between words, so counting whitespace tokens badly
+ * under-estimates speech length. Thai voice-over runs at roughly
+ * 750 characters per minute, which is what every timing hint uses.
+ */
+export const CHARS_PER_MINUTE = 750;
+export const TARGET_CHARS = CHARS_PER_MINUTE * 60; // ≈ 45,000 chars for 1 hour
+
+/** characters that actually get spoken (Thai + latin + digits) */
+export const spokenChars = (text: string) =>
+  (text ?? "").replace(/\s+/g, "").length;
+
+export const estimateMinutes = (text: string) => spokenChars(text) / CHARS_PER_MINUTE;
+
+export const estimateSeconds = (text: string, min = 4) =>
+  Math.max(min, Math.round(estimateMinutes(text) * 60));
+
+export const TARGET_WORDS = TARGET_CHARS; // kept for older call sites (char-based)
 
 export const uid = () =>
   Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -147,25 +163,29 @@ const fill = (tpl: string, b: Beat) =>
     .replaceAll("{person}", b.person)
     .replaceAll("{feeling}", b.feeling);
 
-const wordCount = (text: string) =>
-  text.split(/\s+/).filter(Boolean).length;
-
-/** Builds the 27-scene, ~60 minute demo film. */
+/** Builds the 27-scene demo film, normalised to exactly one hour. */
 export function createDemoProject(): Project {
-  const scenes: Scene[] = BEATS.map((beat, i) => {
-    const narration = [ACT1, ACT2, ACT3, ACT4, ACT5, ACT6, ACT7]
+  const drafts = BEATS.map((beat, i) => {
+    const narration = [ACT1, ACT2, ACT3, ACT4, ACT5]
       .map((group) => fill(group[i % 3], beat))
       .join(" ");
-    const words = wordCount(narration);
     return {
       id: uid(),
       title: beat.title,
       narration,
-      duration: Math.max(60, Math.round((words / WORDS_PER_MINUTE) * 60)),
+      duration: estimateSeconds(narration, 30),
       gradient: i % GRADIENTS.length,
       voice: "",
     };
   });
+
+  // scale the scene timings so the demo really is 60:00 long
+  const raw = drafts.reduce((sum, s) => sum + s.duration, 0) || 1;
+  const factor = (60 * 60) / raw;
+  const scenes: Scene[] = drafts.map((scene) => ({
+    ...scene,
+    duration: Math.max(20, Math.round(scene.duration * factor)),
+  }));
 
   const script = scenes
     .map(
@@ -250,12 +270,11 @@ export function parseScriptToScenes(script: string): Scene[] {
           .trim() || `ซีนที่ ${i + 1}`
       : `ซีนที่ ${i + 1}`;
     const narration = hasHeader ? lines.slice(1).join(" ") : lines.join(" ");
-    const words = wordCount(narration);
     return {
       id: uid(),
       title,
       narration: narration || "บรรยายซีนนี้",
-      duration: Math.max(30, Math.round((words / WORDS_PER_MINUTE) * 60)),
+      duration: estimateSeconds(narration, 20),
       gradient: i % GRADIENTS.length,
       voice: "",
     };
