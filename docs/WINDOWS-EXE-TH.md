@@ -5,8 +5,25 @@ sandbox ที่ผมใช้เป็น Linux และไม่มี MSVC
 
 ## โหลดไฟล์
 
-- Releases: <https://github.com/famoh01/Ai/releases>
-- ไฟล์: `Cataclysm-DDA-Windows-x64.zip` (~130 MB) — มี `.exe` + `data/` + `gfx/` + `README-WINDOWS-TH.txt`
+**<https://github.com/famoh01/Ai/releases/tag/cdda-windows-27d289f3e56a6e59515e639803498d7089a357fc>**
+
+- ไฟล์: `Cataclysm-DDA-Windows-x64.zip` (**61 MB**, แตกแล้ว ~170 MB)
+- ข้างใน: `Cataclysm.exe` (45.6 MB, tiles build) + `data/` + `gfx/` + DLL ที่ต้องใช้ + `README-WINDOWS-TH.txt`
+
+### ตรวจสอบแล้วว่ารันได้จริง (ไม่ใช่แค่ build ผ่าน)
+
+มี workflow [`verify-release.yml`](../.github/workflows/verify-release.yml) ที่ดาวน์โหลด zip จาก Release
+มาแตกและรันบน Windows runner ใหม่ทุกครั้ง ผลล่าสุด:
+
+```
+Cataclysm Dark Days Ahead: 27d289f
++tiles, -sound
+data dir: data/
+user dir: ./
+exit code = 0
+```
+
+(`+tiles` = เป็นเวอร์ชันมีหน้าต่างกราฟิก, `-sound` = build นี้ปิดเสียง)
 - Artifact (สำรอง, อายุ 30 วัน): แท็บ **Actions → Build Cataclysm DDA → run ล่าสุด → Artifacts**
 
 ### วิธีเล่น
@@ -27,7 +44,9 @@ workflow: [`.github/workflows/build-cdda-windows.yml`](../.github/workflows/buil
 | toolchain | MSVC (VS 2022) + **vcpkg** จาก `msvc-full-features/Cataclysm-vcpkg-static.sln` — วิธีเดียวกับ CI ทางการของ CDDA |
 | triplet | `x64-windows-static` (ตัด debug) → **link แบบ static ไม่ต้องแถม DLL** |
 | ไลบรารี | SDL3, SDL3_image, SDL3_ttf, SDL3_mixer, pdcurses, fmt, zstd, flatbuffers, glslang, shadercross |
-| ผลลัพธ์ | `Cataclysm-vcpkg-static-Release-x64.exe` → เปลี่ยนชื่อเป็น `Cataclysm.exe` |
+| ผลลัพธ์ | `cataclysm-tiles.exe` → เปลี่ยนชื่อเป็น `Cataclysm.exe` |
+| DLL ที่ต้องแถม | `mpg123.dll`, `out123.dll`, `syn123.dll` (SDL3_mixer), `dxcompiler.dll`, `dxil.dll` (SDL3 GPU/shader compiler) — vcpkg link พวกนี้แบบ dynamic แม้ใช้ triplet static |
+| ตรวจสอบ | `dumpbin /dependents` + รัน `Cataclysm.exe --version` บน runner (exit 0) |
 | แพ็ก | exe + `data/` + `gfx/` + LICENSE + README → zip → artifact + release |
 
 ### รันซ้ำเองได้
