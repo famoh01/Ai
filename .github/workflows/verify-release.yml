@@ -1,0 +1,82 @@
+name: Verify Windows release asset
+
+# ดาวน์โหลด zip จาก Release มาตรวจบน runner จริง: มีไฟล์อะไร, exe รันได้ไหม, ขาด DLL หรือเปล่า
+# แล้วเขียนผลลง Issue (เพราะเราโหลด Actions log จากภายนอกไม่ได้)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["arena/**", main]
+    paths: [".github/workflows/verify-release.yml"]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: cdda-windows-27d289f3e56a6e59515e639803498d7089a357fc
+    steps:
+      - name: Download release asset
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dl | Out-Null
+          gh release download "$env:TAG" --pattern "*.zip" --dir dl --repo "$env:GITHUB_REPOSITORY"
+          Get-ChildItem dl | Select-Object Name,Length | Format-Table
+
+      - name: Extract + inspect
+        shell: pwsh
+        run: |
+          $sevenZip = "${env:ProgramFiles}\7-Zip\7z.exe"
+          if (Test-Path $sevenZip) { & $sevenZip x "dl\Cataclysm-DDA-Windows-x64.zip" -oapp -y | Out-Null }
+          else { Expand-Archive -Path "dl\Cataclysm-DDA-Windows-x64.zip" -DestinationPath app -Force }
+          $root = Get-ChildItem app -Directory | Select-Object -First 1
+          Write-Host "root: $($root.FullName)"
+          "ROOT=$($root.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "--- top level ---"
+          Get-ChildItem $root.FullName | Select-Object Mode,Name,Length | Format-Table
+          Write-Host "--- exe/dll ทั้งหมด ---"
+          Get-ChildItem $root.FullName -Recurse -Include *.exe,*.dll |
+            Select-Object Name,Length | Format-Table
+          $exe = Join-Path $root.FullName "Cataclysm.exe"
+          Write-Host "exe exists: $(Test-Path $exe)  size: $((Get-Item $exe).Length) bytes"
+
+      - name: Run exe (--version)
+        shell: pwsh
+        run: |
+          Push-Location $env:ROOT
+          $out = & ".\Cataclysm.exe" --version 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Pop-Location
+          "EXITCODE=$code" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "OUTPUT<<EOF" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $out | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "EOF" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "exit=$code"
+          Write-Host $out
+
+      - name: รายงานผลลง Issue
+        if: always()
+        shell: pwsh
+        run: |
+          $body = @"
+          Automated check of release ``$env:TAG`` (asset: Cataclysm-DDA-Windows-x64.zip)
+
+          * exe exit code: ``$env:EXITCODE``
+          * extracted root: ``$env:ROOT``
+
+          <details><summary>output ของ Cataclysm.exe --version</summary>
+
+          ```
+          $env:OUTPUT
+          ```
+          </details>
+
+          Run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
+          "@
+          $body | Out-File -Encoding utf8 report.md
+          gh issue create --repo $env:GITHUB_REPOSITORY --title "Verify: windows release $env:TAG (exit=$env:EXITCODE)" --body-file report.md
