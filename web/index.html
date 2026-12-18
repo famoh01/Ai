@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cataclysm: Dark Days Ahead — เล่นผ่านเบราว์เซอร์</title>
+<link rel="stylesheet" href="/lib/xterm.css" />
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0d0f; }
+  body {
+    font-family: ui-sans-serif, system-ui, "Segoe UI", "Noto Sans Thai", sans-serif;
+    color: #c9d1d9; display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 14px; border-bottom: 1px solid #1e242b;
+    background: #10151a; font-size: 13px; flex: 0 0 auto;
+  }
+  header b { color: #e6edf3; font-weight: 600; letter-spacing: .2px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #d29922; flex: 0 0 auto; }
+  .dot.on { background: #3fb950; }
+  .dot.off { background: #f85149; }
+  #hint { color: #7d8590; margin-left: auto; text-align: right; }
+  #term { flex: 1 1 auto; padding: 6px 8px; overflow: hidden; }
+  #splash {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    background: #0b0d0f; color: #8b949e; font-size: 14px; text-align: center;
+    transition: opacity .25s ease; z-index: 5;
+  }
+  #splash.hide { opacity: 0; pointer-events: none; }
+  .xterm .xterm-viewport { background: #0b0d0f !important; }
+  .keybar { display: none; }
+  @media (max-width: 700px) { #hint { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="status"></span>
+  <b>Cataclysm: Dark Days Ahead</b>
+  <span style="color:#7d8590">compiled from source · ncurses/TTY build</span>
+  <span id="hint">คลิกที่จอแล้วพิมพ์ได้เลย · กด <code>?</code> ในเกมเพื่อดูปุ่ม · <code>Shift+Q</code> ออก</span>
+</header>
+<div id="term"></div>
+<div id="splash">กำลังโหลดข้อมูลเกม… (ครั้งแรกใช้เวลา ~40 วินาที)</div>
+
+<script src="/lib/xterm.js"></script>
+<script src="/lib/addon-fit.js"></script>
+<script>
+  const statusDot = document.getElementById('status');
+  const splash = document.getElementById('splash');
+
+  const term = new Terminal({
+    cursorBlink: true,
+    fontSize: 16,
+    fontFamily: '"DejaVu Sans Mono","Cascadia Mono",Menlo,Consolas,"Noto Sans Mono",monospace',
+    lineHeight: 1.0,
+    letterSpacing: 0,
+    scrollback: 5000,
+    allowProposedApi: true,
+    theme: {
+      background: '#0b0d0f', foreground: '#c9d1d9',
+      cursor: '#c9d1d9', selectionBackground: '#264f78',
+      black: '#0b0d0f', red: '#f85149', green: '#3fb950', yellow: '#d29922',
+      blue: '#58a6ff', magenta: '#bc8cff', cyan: '#39c5cf', white: '#b1bac4',
+      brightBlack: '#6e7681', brightRed: '#ff7b72', brightGreen: '#56d364',
+      brightYellow: '#e3b341', brightBlue: '#79c0ff', brightMagenta: '#d2a8ff',
+      brightCyan: '#56d4dd', brightWhite: '#f0f6fc'
+    }
+  });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  term.open(document.getElementById('term'));
+  fit.fit();
+  term.focus();
+
+  let ws = null, everConnected = false, firstData = false;
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.binaryType = 'arraybuffer';
+
+    ws.onopen = () => {
+      statusDot.className = 'dot on';
+      everConnected = true;
+      firstData = false;
+      splash.classList.remove('hide');
+      splash.textContent = 'กำลังโหลดข้อมูลเกม… (ครั้งแรกใช้เวลา ~40 วินาที)';
+      sendResize();
+      term.focus();
+    };
+
+    ws.onmessage = (ev) => {
+      if (!firstData) {           // ซ่อน overlay เมื่อภาพแรกของเกมมาถึง
+        firstData = true;
+        splash.classList.add('hide');
+        term.focus();
+      }
+      if (typeof ev.data === 'string') term.write(ev.data);
+      else term.write(new Uint8Array(ev.data));
+    };
+
+    ws.onclose = () => {
+      statusDot.className = 'dot off';
+      splash.classList.remove('hide');
+      splash.textContent = 'การเชื่อมต่อหลุด — กำลังต่อใหม่…';
+      if (everConnected) {
+        term.write('\r\n\x1b[33m[จบเซสชัน — กำลังเชื่อมต่อใหม่…]\x1b[0m\r\n');
+      }
+      setTimeout(connect, 800);
+    };
+
+    ws.onerror = () => { statusDot.className = 'dot off'; };
+  }
+
+  function sendResize() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ resize: [term.cols, term.rows] }));
+  }
+
+  term.onData((data) => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(new TextEncoder().encode(data));
+  });
+
+  const ro = new ResizeObserver(() => {
+    try { fit.fit(); sendResize(); } catch (e) {}
+  });
+  ro.observe(document.getElementById('term'));
+
+  document.getElementById('term').addEventListener('click', () => term.focus());
+
+  connect();
+</script>
+</body>
+</html>

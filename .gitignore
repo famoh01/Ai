@@ -1,0 +1,8 @@
+# ตัวเกม/ข้อมูลที่คอมไพล์เอง (ใหญ่เกินกว่าจะเก็บใน git)
+game/
+*.o
+*.gch
+build/
+node_modules/
+__pycache__/
+*.log
