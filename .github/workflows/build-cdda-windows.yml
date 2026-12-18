@@ -101,18 +101,6 @@ jobs:
             msvc-full-features/Cataclysm-vcpkg-static.sln `
             -verbosity:minimal
 
-      - name: Smoke test (รัน .exe ด้วย --version บน runner)
-        if: steps.mode.outputs.skip != 'true'
-        working-directory: cdda
-        shell: pwsh
-        run: |
-          $exe = "cataclysm-tiles.exe"
-          if (-not (Test-Path $exe)) { throw "ไม่พบ $exe" }
-          Write-Host "ขนาด exe: $((Get-Item $exe).Length / 1MB) MB"
-          & ".\$exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "exe รันไม่ผ่าน (exit code $LASTEXITCODE)" }
-          Write-Host "smoke test ผ่าน"
-
       - name: สร้างไฟล์ exe ปลอม (โหมดทดสอบ)
         if: steps.mode.outputs.skip == 'true'
         working-directory: cdda
@@ -143,9 +131,39 @@ jobs:
           cp -r gfx  "$OUT/gfx"
           cp LICENSE.txt "$OUT/"
           cp ../helper/packaging/README-WINDOWS-TH.txt "$OUT/"
+
+          # vcpkg บางตัว (เช่น mpg123 ที่ SDL3_mixer ใช้) link แบบ dynamic → ต้องแถม DLL ไปด้วย
+          for d in msvc-full-features/vcpkg_installed ../b/vcpkg/installed; do
+            [ -d "$d" ] || continue
+            find "$d" -type f -path "*/bin/*.dll" 2>/dev/null | while read -r f; do
+              echo "copy DLL: $f"
+              cp -f "$f" "$OUT/"
+            done
+            find "$d" -type f -ipath "*share/mpg123*" \( -iname "copyright*" -o -iname "LICENSE*" \) 2>/dev/null | while read -r f; do
+              mkdir -p "$OUT/licenses"; cp -f "$f" "$OUT/licenses/mpg123-LGPL.txt"; echo "copy license: $f"
+            done
+          done
+          ls -la "$OUT/"
           git rev-parse HEAD > "$OUT/BUILD-COMMIT.txt"
           du -sh "$OUT" || true
           ls -la "$OUT"
+
+      - name: Smoke test (รัน exe ที่แพ็กแล้ว)
+        if: steps.mode.outputs.skip != 'true'
+        working-directory: cdda
+        shell: pwsh
+        run: |
+          $dir = Join-Path (Get-Location) "dist/Cataclysm-DDA-Windows-x64"
+          $exe = Join-Path $dir "Cataclysm.exe"
+          if (-not (Test-Path $exe)) { throw "ไม่พบ $exe" }
+          Push-Location $dir
+          $out = & ".\Cataclysm.exe" --version 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Pop-Location
+          Write-Host "exit=$code"
+          Write-Host $out
+          if ($code -ne 0) { throw "exe ที่แพ็กแล้วรันไม่ผ่าน (exit $code) — อาจขาด DLL" }
+          Write-Host "smoke test ผ่าน"
 
       - name: Zip
         working-directory: cdda
