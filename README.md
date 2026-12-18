@@ -2,6 +2,14 @@
 
 รีโปนี้มีสองส่วน:
 
+## 0) ไฟล์ `.exe` สำหรับ Windows (คอมไพล์บน GitHub Actions)
+
+sandbox นี้เป็น Linux จึงสร้าง `.exe` เองไม่ได้ → ใช้ **GitHub Actions (windows-2022)** คอมไพล์ด้วย MSVC + vcpkg
+
+- โหลด: **<https://github.com/famoh01/Ai/releases>** → `Cataclysm-DDA-Windows-x64.zip` (มี `Cataclysm.exe` + `data/` + `gfx/`)
+- workflow: [`.github/workflows/build-cdda-windows.yml`](.github/workflows/build-cdda-windows.yml)
+- คู่มือ: [`docs/WINDOWS-EXE-TH.md`](docs/WINDOWS-EXE-TH.md)
+
 ## 1) เกมที่คอมไพล์จากซอร์ส แล้วเล่นได้จริง → `Cataclysm: Dark Days Ahead`
 
 เกมเอาชีวิตรอด/zombie แบบ turn-based (เปิดซอร์ส) คอมไพล์จากซอร์สในเซสชันนี้
@@ -27,6 +35,7 @@
 
 | ไฟล์ | คืออะไร |
 |---|---|
+| `docs/WINDOWS-EXE-TH.md` | ได้ `.exe` จาก GitHub Actions ยังไง + วิธีเล่นบน Windows |
 | `docs/PLAY-CDDA-TH.md` | วิธีเล่น CDDA + ปุ่มลัด + รายละเอียดการคอมไพล์ |
 | `docs/BUILD-REPORT-TH.md` | รายงานตรวจซอร์ส WarZ |
 | `docs/audit-example-github-mirror.md` | ตัวอย่างผลของสคริปต์ audit |
