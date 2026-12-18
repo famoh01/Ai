@@ -1,7 +1,10 @@
 name: Verify Windows release asset
 
-# ดาวน์โหลด zip จาก Release มาตรวจบน runner จริง: มีไฟล์อะไร, exe รันได้ไหม, ขาด DLL หรือเปล่า
-# แล้วเขียนผลลง Issue (เพราะเราโหลด Actions log จากภายนอกไม่ได้)
+# ดาวน์โหลด zip จาก Release มาตรวจบน runner จริง:
+#   - ไฟล์อะไรอยู่ใน zip
+#   - exe ต้องใช้ DLL อะไร (dumpbin /dependents)
+#   - รัน --version ได้ไหม (exit code)
+# แล้วเขียนผลทั้งหมดลง Issue (เพราะโหลด Actions log จากภายนอกไม่ได้)
 
 on:
   workflow_dispatch:
@@ -28,22 +31,37 @@ jobs:
           gh release download "$env:TAG" --pattern "*.zip" --dir dl --repo "$env:GITHUB_REPOSITORY"
           Get-ChildItem dl | Select-Object Name,Length | Format-Table
 
-      - name: Extract + inspect
+      - name: Extract + list
         shell: pwsh
         run: |
           $sevenZip = "${env:ProgramFiles}\7-Zip\7z.exe"
           if (Test-Path $sevenZip) { & $sevenZip x "dl\Cataclysm-DDA-Windows-x64.zip" -oapp -y | Out-Null }
           else { Expand-Archive -Path "dl\Cataclysm-DDA-Windows-x64.zip" -DestinationPath app -Force }
-          $root = Get-ChildItem app -Directory | Select-Object -First 1
-          Write-Host "root: $($root.FullName)"
-          "ROOT=$($root.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          Write-Host "--- top level ---"
-          Get-ChildItem $root.FullName | Select-Object Mode,Name,Length | Format-Table
-          Write-Host "--- exe/dll ทั้งหมด ---"
-          Get-ChildItem $root.FullName -Recurse -Include *.exe,*.dll |
-            Select-Object Name,Length | Format-Table
-          $exe = Join-Path $root.FullName "Cataclysm.exe"
-          Write-Host "exe exists: $(Test-Path $exe)  size: $((Get-Item $exe).Length) bytes"
+          $root = (Get-ChildItem app -Directory | Select-Object -First 1).FullName
+          "ROOT=$root" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $lines = @()
+          $lines += "## ไฟล์ใน zip (top level)"
+          $lines += '```'
+          $lines += (Get-ChildItem $root | ForEach-Object { "{0,-10} {1,12} {2}" -f $_.Mode, $_.Length, $_.Name })
+          $lines += '```'
+          $lines += "## .exe / .dll ที่มีอยู่"
+          $lines += '```'
+          $lines += (Get-ChildItem $root -Recurse -Include *.exe,*.dll | ForEach-Object { "{0,12} {1}" -f $_.Length, $_.FullName.Replace($root,'') })
+          $lines += '```'
+          $exe = Join-Path $root "Cataclysm.exe"
+          $lines += "- exe exists: **$(Test-Path $exe)** / size: $((Get-Item $exe).Length) bytes"
+          ($lines -join "`n") | Out-File -Encoding utf8 listing.md
+
+      - name: dumpbin /dependents
+        shell: pwsh
+        run: |
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find "**\dumpbin.exe" | Select-Object -First 1
+          if (-not $dumpbin) { "DLLDEP=ไม่พบ dumpbin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV; exit 0 }
+          $out = & $dumpbin /nologo /dependents (Join-Path $env:ROOT "Cataclysm.exe") 2>&1 | Out-String
+          "DLLDEP<<EOF" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $out | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "EOF" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host $out
 
       - name: Run exe (--version)
         shell: pwsh
@@ -56,25 +74,28 @@ jobs:
           "OUTPUT<<EOF" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           $out | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "EOF" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          Write-Host "exit=$code"
-          Write-Host $out
+          Write-Host "exit=$code`n$out"
 
       - name: รายงานผลลง Issue
         if: always()
         shell: pwsh
         run: |
           $body = @"
-          Automated check of release ``$env:TAG`` (asset: Cataclysm-DDA-Windows-x64.zip)
+          Automated check of release ``$env:TAG``
 
-          * exe exit code: ``$env:EXITCODE``
-          * extracted root: ``$env:ROOT``
+          * exe exit code: ``$env:EXITCODE``  (`0` = รันได้, `-1073741515` = ไม่พบ DLL)
 
-          <details><summary>output ของ Cataclysm.exe --version</summary>
+          $(Get-Content listing.md -Raw)
 
+          ## dumpbin /dependents
+          ```
+          $env:DLLDEP
+          ```
+
+          ## output ของ Cataclysm.exe --version
           ```
           $env:OUTPUT
           ```
-          </details>
 
           Run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
           "@
