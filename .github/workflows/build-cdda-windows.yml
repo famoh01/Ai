@@ -101,6 +101,18 @@ jobs:
             msvc-full-features/Cataclysm-vcpkg-static.sln `
             -verbosity:minimal
 
+      - name: Smoke test (รัน .exe ด้วย --version บน runner)
+        if: steps.mode.outputs.skip != 'true'
+        working-directory: cdda
+        shell: pwsh
+        run: |
+          $exe = "cataclysm-tiles.exe"
+          if (-not (Test-Path $exe)) { throw "ไม่พบ $exe" }
+          Write-Host "ขนาด exe: $((Get-Item $exe).Length / 1MB) MB"
+          & ".\$exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "exe รันไม่ผ่าน (exit code $LASTEXITCODE)" }
+          Write-Host "smoke test ผ่าน"
+
       - name: สร้างไฟล์ exe ปลอม (โหมดทดสอบ)
         if: steps.mode.outputs.skip == 'true'
         working-directory: cdda
