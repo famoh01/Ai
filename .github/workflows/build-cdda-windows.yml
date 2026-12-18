@@ -93,7 +93,17 @@ jobs:
         shell: pwsh
         run: |
           Get-ChildItem -Filter "*.exe" | Select-Object Name,Length | Format-Table
-          if (-not (Test-Path "Cataclysm-vcpkg-static-Release-x64.exe")) { throw "ไม่พบไฟล์ exe ที่คาดไว้" }
+          # vcxproj ตั้ง TargetName เป็น cataclysm-tiles / cataclysm-notiles และ OutDir = repo root
+          $candidates = @("cataclysm-tiles.exe", "Cataclysm-vcpkg-static-Release-x64.exe",
+                          "cataclysm-notiles.exe") | Where-Object { Test-Path $_ }
+          if (-not $candidates) {
+            $fallback = Get-ChildItem -Filter "cataclysm*.exe" | Select-Object -First 1
+            if ($fallback) { $candidates = @($fallback.Name) }
+          }
+          if (-not $candidates) { throw "ไม่พบไฟล์ exe ที่คอมไพล์เสร็จ" }
+          $chosen = $candidates[0]
+          Write-Host "เลือกไฟล์: $chosen"
+          "EXE_NAME=$chosen" | Out-File -Encoding utf8 -Append $env:GITHUB_ENV
 
       - name: Package (exe + data + gfx + README)
         working-directory: cdda
@@ -101,7 +111,8 @@ jobs:
         run: |
           $out = "dist/Cataclysm-DDA-Windows-x64"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item "Cataclysm-vcpkg-static-Release-x64.exe" "$out/Cataclysm.exe"
+          Copy-Item $env:EXE_NAME "$out/Cataclysm.exe"
+          Write-Host "ใช้ไฟล์: $env:EXE_NAME"
           Copy-Item "data" -Destination "$out/data" -Recurse
           Copy-Item "gfx"  -Destination "$out/gfx"  -Recurse
           Copy-Item "LICENSE.txt" -Destination $out
