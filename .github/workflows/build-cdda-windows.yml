@@ -1,0 +1,150 @@
+name: Build Cataclysm DDA (Windows x64 .exe)
+
+# คอมไพล์ Cataclysm: DDA สำหรับ Windows x64 ด้วย MSVC + vcpkg (static link)
+# วิธีเดียวกับ CI ทางการของ CDDA (msvc-full-features) แล้วแนบ .exe เป็น Release ให้โหลด
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "CDDA commit/tag ที่จะคอมไพล์"
+        required: false
+        default: "27d289f3e56a6e59515e639803498d7089a357fc"
+      publish_release:
+        description: "แนบไฟล์เป็น GitHub Release (โหลดได้โดยไม่ต้องล็อกอิน)"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: [".github/workflows/build-cdda-windows.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cdda-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (windows-2022, x64, tiles)
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      CDDA_REF: ${{ github.event.inputs.ref || '27d289f3e56a6e59515e639803498d7089a357fc' }}
+      # ใช้ triplet ที่ตัด debug ออก (เหมือน CI ทางการ) เพื่อประหยัดเวลา/พื้นที่
+      VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}\cdda\.github\vcpkg_triplets
+      VCPKG_DEFAULT_TRIPLET: x64-windows-static
+
+    steps:
+      - name: Checkout Cataclysm-DDA (source)
+        uses: actions/checkout@v4
+        with:
+          repository: CleverRaven/Cataclysm-DDA
+          ref: ${{ env.CDDA_REF }}
+          path: cdda
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout this repo (สำหรับไฟล์ README ที่จะใส่ใน zip)
+        uses: actions/checkout@v4
+        with:
+          path: helper
+          fetch-depth: 1
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        id: runvcpkg
+        with:
+          vcpkgDirectory: "${{ github.workspace }}/b/vcpkg"
+          vcpkgGitCommitId: "f6672d8e480ccdecddfad3fd1b838ba369ffe6cd"
+
+      - name: Integrate vcpkg
+        shell: pwsh
+        run: vcpkg integrate install --vcpkg-root "${{ github.workspace }}\b\vcpkg"
+
+      - name: Cache vcpkg installed packages
+        uses: actions/cache@v4
+        with:
+          path: cdda/msvc-full-features/vcpkg_installed
+          key: vcpkg-${{ env.CDDA_REF }}-${{ hashFiles('cdda/msvc-full-features/vcpkg.json') }}
+
+      - name: Configure
+        working-directory: cdda
+        shell: pwsh
+        run: |
+          Write-Host "Building commit: $env:CDDA_REF"
+          git -C . rev-parse HEAD
+
+      - name: Build (Release x64, static)
+        working-directory: cdda
+        shell: pwsh
+        run: |
+          msbuild -m -p:Configuration=Release -p:Platform=x64 `
+            "-target:Cataclysm-vcpkg-static" `
+            msvc-full-features/Cataclysm-vcpkg-static.sln `
+            -verbosity:minimal
+
+      - name: Locate built binary
+        working-directory: cdda
+        shell: pwsh
+        run: |
+          Get-ChildItem -Filter "*.exe" | Select-Object Name,Length | Format-Table
+          if (-not (Test-Path "Cataclysm-vcpkg-static-Release-x64.exe")) { throw "ไม่พบไฟล์ exe ที่คาดไว้" }
+
+      - name: Package (exe + data + gfx + README)
+        working-directory: cdda
+        shell: pwsh
+        run: |
+          $out = "dist/Cataclysm-DDA-Windows-x64"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "Cataclysm-vcpkg-static-Release-x64.exe" "$out/Cataclysm.exe"
+          Copy-Item "data" -Destination "$out/data" -Recurse
+          Copy-Item "gfx"  -Destination "$out/gfx"  -Recurse
+          Copy-Item "LICENSE.txt" -Destination $out
+          Copy-Item "..\helper\packaging\README-WINDOWS-TH.txt" -Destination $out
+          # เก็บ commit ที่ใช้ build ไว้ให้ตรวจสอบย้อนหลัง
+          git rev-parse HEAD | Out-File -Encoding utf8 "$out/BUILD-COMMIT.txt"
+          $size = (Get-ChildItem $out -Recurse | Measure-Object Length -Sum).Sum / 1MB
+          Write-Host ("payload size: {0:N0} MB" -f $size)
+
+      - name: Zip
+        working-directory: cdda/dist
+        shell: pwsh
+        run: |
+          $sevenZip = "${env:ProgramFiles}\7-Zip\7z.exe"
+          if (Test-Path $sevenZip) {
+            7z a -tzip -mx=5 ..\..\Cataclysm-DDA-Windows-x64.zip "Cataclysm-DDA-Windows-x64\*" | Out-Null
+          } else {
+            Compress-Archive -Path "Cataclysm-DDA-Windows-x64\*" -DestinationPath ..\..\Cataclysm-DDA-Windows-x64.zip -CompressionLevel Optimal
+          }
+          Get-Item ..\..\Cataclysm-DDA-Windows-x64.zip | Select-Object Name,Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cataclysm-DDA-Windows-x64
+          path: Cataclysm-DDA-Windows-x64.zip
+          retention-days: 30
+
+      - name: Publish Release
+        if: ${{ github.event.inputs.publish_release != 'false' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cdda-windows-${{ env.CDDA_REF }}
+          name: "Cataclysm: DDA — Windows x64 (build ${{ env.CDDA_REF }})"
+          body: |
+            คอมไพล์จากซอร์ส `CleverRaven/Cataclysm-DDA` ที่ commit `${{ env.CDDA_REF }}`
+            ด้วย MSVC + vcpkg (static) บน GitHub Actions (windows-2022)
+
+            **วิธีเล่น**
+            1. ดาวน์โหลด `Cataclysm-DDA-Windows-x64.zip` แล้วแตกไฟล์
+            2. ดับเบิลคลิก `Cataclysm.exe`
+            3. ถ้า Windows SmartScreen เตือน (ไฟล์ที่คอมไพล์เองไม่มีลายเซ็น) → More info → Run anyway
+
+            ดูรายละเอียด/คีย์ลัดใน `README-WINDOWS-TH.txt` ที่อยู่ใน zip
+          files: Cataclysm-DDA-Windows-x64.zip
+          fail_on_unmatched_files: true
