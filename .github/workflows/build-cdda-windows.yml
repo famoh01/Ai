@@ -193,3 +193,5 @@ jobs:
           gh issue create \
             --title "CI failure: windows build (run $GITHUB_RUN_ID)" \
             --body-file /tmp/report.md || true
+
+# (real build run) 2026-12-18T19:27:27Z
