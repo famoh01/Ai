@@ -101,3 +101,5 @@ jobs:
           "@
           $body | Out-File -Encoding utf8 report.md
           gh issue create --repo $env:GITHUB_REPOSITORY --title "Verify: windows release $env:TAG (exit=$env:EXITCODE)" --body-file report.md
+
+# verify trigger 21:03:16Z
